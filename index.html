@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Pizzaria 3D - Mobile</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Courier New', Courier, monospace; user-select: none; background: #000; }
+        canvas { display: block; }
+
+        /* Menu Inicial */
+        #ui-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle, #222, #000); display: flex; 
+            flex-direction: column; justify-content: center; align-items: center; 
+            color: #ff0000; z-index: 10; text-shadow: 2px 2px #550000;
+        }
+        .btn {
+            padding: 15px 50px; font-size: 22px; cursor: pointer;
+            background: #440000; border: 2px solid #ff0000; color: white; 
+            border-radius: 5px; margin-top: 20px;
+        }
+        #tutorial { text-align: center; color: #aaa; font-size: 14px; margin-top: 10px; }
+
+        /* Controles Mobile */
+        #controls {
+            position: absolute; bottom: 30px; left: 0; width: 100%;
+            display: none; justify-content: space-around; pointer-events: none;
+        }
+        .joy-btn {
+            width: 80px; height: 80px; background: rgba(0,0,0,0.6);
+            border: 2px solid rgba(255,255,255,0.4); border-radius: 50%; 
+            pointer-events: auto; display: flex; justify-content: center; 
+            align-items: center; color: white; font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui-overlay">
+        <h1>PIZZARIA HORROR</h1>
+        <div id="tutorial">
+            <p>Arraste para olhar | Botões para mover e pular</p>
+            <p>Sobreviva dentro da pizzaria.</p>
+        </div>
+        <button class="btn" onclick="startGame()">ENTRAR</button>
+    </div>
+
+    <div id="controls">
+        <div class="joy-btn" id="btn-up">ANDAR</div>
+        <div class="joy-btn" id="btn-jump">PULAR</div>
+    </div>
+
+    <script type="importmap">
+        { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        let scene, camera, renderer, player;
+        let moveForward = false;
+        let velocity = new THREE.Vector3();
+        let canJump = true;
+        let touchX = 0;
+        let playerRotationY = 0;
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x050505);
+            scene.fog = new THREE.Fog(0x050505, 1, 15); // Neblina para clima de terror
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            document.body.appendChild(renderer.domElement);
+
+            // Luz ambiente fraca e uma lanterna no jogador
+            const ambient = new THREE.AmbientLight(0x404040, 0.5);
+            scene.add(ambient);
+
+            const flashlight = new THREE.PointLight(0xffffff, 10, 8);
+            camera.add(flashlight);
+            flashlight.position.set(0,0,0);
+
+            // Chão Cinza
+            const floorGeo = new THREE.PlaneGeometry(100, 100);
+            const floorMat = new THREE.MeshPhongMaterial({ color: 0x222222 });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            scene.add(floor);
+
+            // JOGADOR
+            player = new THREE.Group();
+            player.position.set(0, 1.6, 0); // Começa no centro (Sala Rosa)
+            scene.add(player);
+            player.add(camera);
+
+            createMap();
+            setupControls();
+            animate();
+        }
+
+        // Função para criar paredes e salas baseadas no seu desenho
+        function createWall(x, z, w, h, d, color = 0x444444) {
+            const geo = new THREE.BoxGeometry(w, h, d);
+            const mat = new THREE.MeshPhongMaterial({ color: color });
+            const wall = new THREE.Mesh(geo, mat);
+            wall.position.set(x, h/2, z);
+            scene.add(wall);
+        }
+
+        function createMap() {
+            // SALA INICIAL (Rosa - Spawn)
+            createWall(0, 0, 6, 4, 6, 0xff00ff); // Representação visual do chão da sala
+            
+            // Mesa com computadores (Azul no rosa)
+            createWall(0, 0, 2, 0.8, 1, 0x0000ff); 
+
+            // PORTAS (Laranja)
+            createWall(-3.1, 0, 0.2, 2.5, 1.5, 0xffa500); // Esquerda
+            createWall(3.1, 0, 0.2, 2.5, 1.5, 0xffa500);  // Direita
+
+            // CORREDORES LATERAIS (Azul Escuro)
+            createWall(-6, 0, 6, 3, 2, 0x000088); // Corredor Esquerdo
+            createWall(6, 0, 6, 3, 2, 0x000088);  // Corredor Direito
+
+            // SALÃO GRANDE 1 (Roxo Claro)
+            createWall(12, 0, 8, 5, 12, 0xda70d6);
+            // Palco (Vermelho) no Salão 1
+            createWall(15, 0, 1, 1, 4, 0xff0000);
+
+            // CORREDOR ATRÁS (Verde)
+            createWall(0, -6, 2, 3, 6, 0x00ff00);
+
+            // SALÃO GRANDE 2 (Rosa mais claro)
+            createWall(0, -12, 10, 5, 8, 0xffb6c1);
+            // Palco (Vermelho) no Salão 2
+            createWall(0, -15, 4, 1, 1, 0xff0000);
+
+            // SALAS PEQUENAS (Marrom)
+            createWall(-8, -8, 3, 3, 3, 0x8b4513);
+            createWall(8, -8, 3, 3, 3, 0x8b4513);
+
+            // Paredes Externas (Preto - Limite do mapa)
+            createWall(0, 20, 50, 6, 1, 0x000000);  // Norte
+            createWall(0, -30, 50, 6, 1, 0x000000); // Sul
+            createWall(25, 0, 1, 6, 60, 0x000000);  // Leste
+            createWall(-25, 0, 1, 6, 60, 0x000000); // Oeste
+        }
+
+        function setupControls() {
+            const btnUp = document.getElementById('btn-up');
+            const btnJump = document.getElementById('btn-jump');
+
+            btnUp.ontouchstart = (e) => { e.preventDefault(); moveForward = true; };
+            btnUp.ontouchend = () => moveForward = false;
+            
+            btnJump.ontouchstart = (e) => {
+                e.preventDefault();
+                if (canJump) { velocity.y += 4; canJump = false; }
+            };
+
+            window.addEventListener('touchstart', (e) => { touchX = e.touches[0].pageX; });
+            window.addEventListener('touchmove', (e) => {
+                const deltaX = e.touches[0].pageX - touchX;
+                touchX = e.touches[0].pageX;
+                playerRotationY -= deltaX * 0.007;
+                player.rotation.y = playerRotationY;
+            });
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (moveForward) {
+                player.translateZ(-0.12);
+            }
+
+            // Gravidade simples
+            player.position.y += velocity.y * 0.02;
+            if (player.position.y > 1.6) {
+                velocity.y -= 0.15;
+            } else {
+                player.position.y = 1.6;
+                velocity.y = 0;
+                canJump = true;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.startGame = function() {
+            document.getElementById('ui-overlay').style.display = 'none';
+            document.getElementById('controls').style.display = 'flex';
+            init();
+        }
+    </script>
+</body>
+</html>
